@@ -61,3 +61,29 @@ El motor de IA y el servicio de notificaciones están disponibles en `localhost:
 
 ---
 *Se valorará la robustez frente a errores inesperados, la calidad del prompting y la arquitectura del pipeline de procesamiento.*
+
+---
+
+## Solución implementada
+
+El servicio responde `202` en cuanto encola la solicitud y hace el trabajo en segundo plano, en dos etapas:
+
+```mermaid
+flowchart LR
+    A[POST /process] -->|202| B[(Cola)]
+    B --> C[Extracción<br/>IA + guardrails]
+    C --> D[(Cola)]
+    D --> E[Envío<br/>4,5 por segundo]
+```
+
+### Por qué así
+
+- **Segundo plano:** la IA tarda entre 1,5 y 3 s, y el scorecard pide que `/process` responda en menos de 400 ms de media.
+- **Dos etapas:** la IA es lenta pero admite paralelismo; el envío es rápido pero está limitado a 50 cada 10 s. Separadas, un envío fallido se reintenta sin repetir la extracción.
+- **Reparar antes que reintentar:** Markdown, comillas o claves cambiadas se corrigen en local. Solo se vuelve a llamar a la IA si la respuesta no tiene arreglo, con un máximo de 3 intentos.
+- **Reparar la forma, nunca el contenido:** un mensaje cortado o ambiguo se rechaza, y el destinatario debe aparecer en el texto del usuario.
+- **Sin duplicados evitables:** repetir `/process` no reenvía una solicitud en curso o enviada, y un envío sin respuesta a tiempo no se reintenta porque pudo haberse entregado.
+
+El estado se guarda en memoria, así que se pierde al reiniciar y exige un único proceso. Es una decisión consciente para no añadir infraestructura que el reto no pide.
+
+El análisis completo, los resultados, los tests y las limitaciones están en [SOLUCION.md](SOLUCION.md).
